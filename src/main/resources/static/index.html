@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shorten a link</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Manrope', system-ui, sans-serif; background: #F3F6FA; color: #14213D; }
+    .code { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    :focus-visible { outline: 3px solid #0E7C86; outline-offset: 2px; }
+  </style>
+</head>
+<body class="min-h-screen">
+  <main class="mx-auto max-w-4xl px-5 py-12 sm:py-16">
+    <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight">Paste a long link.<br>Get six characters.</h1>
+    <p class="mt-3 max-w-xl text-slate-600">Every visit to a short link is counted, so you can see which ones people actually open.</p>
+
+    <form id="form" class="mt-8 rounded-xl bg-white p-4 sm:p-5 border border-slate-200">
+      <label for="url" class="block text-sm font-semibold">Long URL</label>
+      <input id="url" type="url" required placeholder="https://example.com/a/very/long/path?with=params"
+             class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 focus:border-teal-700">
+      <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div class="sm:w-64">
+          <label for="expires" class="block text-sm font-semibold">Expires on <span class="font-normal text-slate-500">(optional)</span></label>
+          <input id="expires" type="datetime-local"
+                 class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 focus:border-teal-700">
+        </div>
+        <button class="rounded-lg bg-[#0E7C86] px-6 py-2.5 font-semibold text-white hover:bg-[#0b666e] sm:ml-auto">Shorten link</button>
+      </div>
+      <p id="error" role="alert" class="mt-3 hidden text-sm font-semibold text-red-700"></p>
+    </form>
+
+    <section id="result" class="mt-6 hidden rounded-xl bg-[#14213D] p-5 text-white" aria-live="polite">
+      <p class="text-sm text-slate-300">Your short link</p>
+      <div class="mt-1 flex flex-wrap items-center gap-3">
+        <a id="shortUrl" target="_blank" rel="noopener" class="code text-2xl sm:text-3xl break-all underline decoration-[#5CC8D3] underline-offset-4"></a>
+        <button id="copy" type="button" class="rounded-lg border border-slate-400 px-3 py-1.5 text-sm font-semibold hover:bg-white/10">Copy link</button>
+      </div>
+    </section>
+
+    <section class="mt-10">
+      <div class="flex items-baseline justify-between">
+        <h2 class="text-xl font-extrabold">Your links</h2>
+        <button id="refresh" type="button" class="text-sm font-semibold text-[#0E7C86] hover:underline">Refresh counts</button>
+      </div>
+      <div class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <table class="w-full min-w-[640px] text-left text-sm">
+          <thead class="bg-slate-50 text-slate-600">
+            <tr>
+              <th class="px-4 py-3 font-semibold">Short link</th>
+              <th class="px-4 py-3 font-semibold">Original URL</th>
+              <th class="px-4 py-3 text-right font-semibold">Clicks</th>
+              <th class="px-4 py-3 font-semibold">Last clicked</th>
+              <th class="px-4 py-3 font-semibold">Expires</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="empty" class="hidden px-4 py-8 text-center text-slate-500">No links yet. Paste a URL above to create your first one.</p>
+      </div>
+    </section>
+  </main>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const fmt = s => s ? new Date(s).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}) : null;
+
+  function cell(tr, text, cls) {
+    const td = document.createElement('td');
+    td.className = 'px-4 py-3 ' + (cls || '');
+    td.textContent = text;           // textContent => no HTML injection from stored URLs
+    tr.appendChild(td);
+    return td;
+  }
+
+  async function loadLinks() {
+    const res = await fetch('/api/links');
+    const links = await res.json();
+    const tbody = $('rows');
+    tbody.replaceChildren();
+    $('empty').classList.toggle('hidden', links.length > 0);
+    for (const l of links) {
+      const tr = document.createElement('tr');
+      tr.className = 'border-t border-slate-100';
+      const td = document.createElement('td');
+      td.className = 'px-4 py-3';
+      const a = document.createElement('a');
+      a.href = l.shortUrl; a.target = '_blank'; a.rel = 'noopener';
+      a.className = 'code text-[#0E7C86] hover:underline';
+      a.textContent = l.shortCode;
+      td.appendChild(a); tr.appendChild(td);
+      const orig = cell(tr, l.originalUrl, 'max-w-xs truncate text-slate-600');
+      orig.title = l.originalUrl;
+      cell(tr, l.clickCount.toLocaleString(), 'text-right font-semibold');
+      cell(tr, fmt(l.lastAccessedAt) || 'Never', 'text-slate-600');
+      cell(tr, l.expired ? 'Expired' : (fmt(l.expiresAt) || 'No expiry'),
+           l.expired ? 'font-semibold text-red-700' : 'text-slate-600');
+      tbody.appendChild(tr);
+    }
+  }
+
+  $('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    $('error').classList.add('hidden');
+    const body = { url: $('url').value.trim() };
+    if ($('expires').value) body.expiresAt = $('expires').value + ':00';
+    const res = await fetch('/api/links', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      $('error').textContent = data.error || 'Something went wrong. Try again.';
+      $('error').classList.remove('hidden');
+      return;
+    }
+    $('shortUrl').href = data.shortUrl;
+    $('shortUrl').textContent = data.shortUrl;
+    $('result').classList.remove('hidden');
+    $('url').value = ''; $('expires').value = '';
+    loadLinks();
+  });
+
+  $('copy').addEventListener('click', async () => {
+    await navigator.clipboard.writeText($('shortUrl').textContent);
+    $('copy').textContent = 'Copied';
+    setTimeout(() => $('copy').textContent = 'Copy link', 1500);
+  });
+  $('refresh').addEventListener('click', loadLinks);
+  loadLinks();
+</script>
+</body>
+</html>
